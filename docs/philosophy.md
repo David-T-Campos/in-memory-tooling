@@ -1,26 +1,21 @@
-# Philosophy
+# Philosophy: Cross-Platform Tiered Architecture
 
-## Axioms
+This project is built on the principle of zero-friction development through a tiered architecture that optimizes for speed and SSD longevity across different operating systems.
 
-- **Agents are noisy**: They run compilers, install packages, and write temp files constantly.
-- **SSDs are fragile**: High-volume agentic writes destroy physical NVMe lifespans.
-- **Disk I/O is the bottleneck**: RAM is orders of magnitude faster than flash memory.
-- **Frictionless rollback**: If the agent hallucinates, reverting should be an atomic unmount, not a git reset.
+## Tiered Architecture by Platform
 
-## Architecture
+### Linux & WSL2
+Utilizes Native OverlayFS combined with tmpfs. This allows for near-instantaneous file operations by layering a volatile memory-based write layer over the persistent disk storage.
 
-We reject brittle runtime hooking (monkey-patching Node's `fs`). We reject custom virtual filesystems that break when subprocesses (like `git` or `npm`) are spawned.
+### macOS
+Employs APFS copy-on-write cloning (using `cp -Rc`) on a RAM disk created via `hdiutil`. This leverages macOS's native file system capabilities to provide fast, isolated workspaces without physical disk wear.
 
-Instead, we use native OS union mounting via **OverlayFS** backed by a memory-mapped **tmpfs**.
+### Windows
+Implements a Lazy Ghost Workspace. This strategy involves symlinking metadata and heavy directories (like `node_modules`) while copying or syncing the `src` directory to maintain high performance and compatibility.
 
-### Layering
+## Sync Engine: Hybrid Debounce Sync
 
-- **Lower Layer**: Read-only mount of the host directory. Fully protected.
-- **Upper Layer**: Ephemeral, high-performance `tmpfs` mapped directly to system RAM.
-- **Unified Layer**: What the agent actually interacts with. 
-
-Every read is a direct stream from your local disk. Every write is intercepted and routed to RAM.
-
-### Commits
-
-Changes exist in a "ghost" state. To save the work, we `rsync` the delta from the upper layer back to the lower directory. To discard, we unmount and let the RAM expire.
+The core of the zero-friction experience is the Hybrid Debounce Sync engine:
+- **5-Second Silence Window**: Changes are buffered and only synchronized after 5 seconds of inactivity.
+- **Zero SSD Writes**: During continuous coding sessions, all intermediate states remain in memory.
+- **Final Flush**: A complete synchronization to persistent storage is triggered on `SIGINT`, `SIGTERM`, or a clean `exit`.
